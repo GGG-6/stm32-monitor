@@ -1,4 +1,4 @@
-# STM32智能教室监控系统 - Railway部署版本
+# STM32智能教室监控系统 - Render部署版本（修复版）
 
 from flask import Flask, request, jsonify, render_template_string
 import json
@@ -6,8 +6,6 @@ import os
 import datetime
 import time
 from collections import deque
-import psycopg2
-from psycopg2.extras import RealDictCursor
 
 app = Flask(__name__)
 
@@ -29,53 +27,6 @@ latest_data = {
 # 历史数据存储（最近50条记录，节省内存）
 history_data = deque(maxlen=50)
 
-def get_db_connection():
-    """获取数据库连接"""
-    try:
-        # Railway会自动提供DATABASE_URL环境变量
-        database_url = os.environ.get('DATABASE_URL')
-        if database_url:
-            return psycopg2.connect(database_url)
-        else:
-            # 本地开发时使用内存存储
-            return None
-    except Exception as e:
-        print(f"数据库连接失败: {e}")
-        return None
-
-def init_database():
-    """初始化数据库表"""
-    conn = get_db_connection()
-    if not conn:
-        print("使用内存存储模式")
-        return
-    
-    try:
-        cursor = conn.cursor()
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS sensor_data (
-                id SERIAL PRIMARY KEY,
-                device_id VARCHAR(50),
-                timestamp BIGINT,
-                temperature_ds18b20 REAL,
-                temperature_dht11 REAL,
-                humidity REAL,
-                light_level INTEGER,
-                motion_middle INTEGER,
-                motion_back INTEGER,
-                person_present INTEGER,
-                motor_status INTEGER,
-                wifi_connected INTEGER,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        conn.commit()
-        print("数据库表初始化完成")
-    except Exception as e:
-        print(f"数据库初始化失败: {e}")
-    finally:
-        conn.close()
-
 @app.route('/api/sensor-data', methods=['POST'])
 def receive_sensor_data():
     """接收STM32发送的传感器数据"""
@@ -95,37 +46,7 @@ def receive_sensor_data():
         # 存储到历史数据
         history_data.append(data.copy())
         
-        # 存储到数据库
-        conn = get_db_connection()
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute('''
-                    INSERT INTO sensor_data 
-                    (device_id, timestamp, temperature_ds18b20, temperature_dht11, 
-                     humidity, light_level, motion_middle, motion_back, 
-                     person_present, motor_status, wifi_connected)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ''', (
-                    data.get('device_id', 'STM32_Classroom_001'),
-                    data.get('timestamp', 0),
-                    data.get('temperature_ds18b20', 0.0),
-                    data.get('temperature_dht11', 0.0),
-                    data.get('humidity', 0.0),
-                    data.get('light_level', 0),
-                    data.get('motion_middle', 0),
-                    data.get('motion_back', 0),
-                    data.get('person_present', 0),
-                    data.get('motor_status', 0),
-                    data.get('wifi_connected', 0)
-                ))
-                conn.commit()
-                print("数据已存储到数据库")
-            except Exception as e:
-                print(f"数据库存储失败: {e}")
-            finally:
-                conn.close()
-        
+        print("数据已存储到内存")
         return jsonify({'status': 'success', 'message': 'Data received'})
         
     except Exception as e:
@@ -154,8 +75,8 @@ def get_status():
         'server_running': True,
         'last_update': latest_data.get('received_at', 'Never'),
         'data_count': len(history_data),
-        'platform': 'Railway',
-        'database_connected': get_db_connection() is not None
+        'platform': 'Render',
+        'database_connected': False
     }
     return jsonify(status)
 
@@ -368,13 +289,10 @@ HTML_TEMPLATE = '''
 
 if __name__ == '__main__':
     print("=== STM32智能教室监控系统 ===")
-    print("Railway部署版本")
-    print("正在初始化...")
+    print("Render部署版本（修复版）")
+    print("正在启动...")
     
-    # 初始化数据库
-    init_database()
-    
-    # 获取端口（Railway会自动设置PORT环境变量）
+    # 获取端口（Render会自动设置PORT环境变量）
     port = int(os.environ.get('PORT', 8080))
     
     print(f"服务器启动在端口: {port}")
